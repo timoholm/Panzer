@@ -13,6 +13,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
@@ -83,6 +84,7 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
 
     private boolean visuals;
     private boolean hideHorse;
+    private boolean turretFollowsLook;
     private BlockData hullBlock;
     private BlockData trackBlock;
     private BlockData turretBlock;
@@ -97,6 +99,7 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
         long lastShot;
         long reloadEnd;
         Location lastVisualLocation;
+        float lastAimYaw;
         final List<Entity> visuals = new ArrayList<>();
         List<Part> parts = new ArrayList<>();
     }
@@ -163,10 +166,11 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
 
         visuals = config.getBoolean("visuals", true);
         hideHorse = config.getBoolean("hide-horse", true);
-        hullBlock = blockData(config.getString("visual-blocks.hull", "IRON_BLOCK"), Material.IRON_BLOCK);
-        trackBlock = blockData(config.getString("visual-blocks.track", "POLISHED_BLACKSTONE"), Material.POLISHED_BLACKSTONE);
-        turretBlock = blockData(config.getString("visual-blocks.turret", "IRON_BLOCK"), Material.IRON_BLOCK);
-        barrelBlock = blockData(config.getString("visual-blocks.barrel", "IRON_BARS"), Material.IRON_BARS);
+        turretFollowsLook = config.getBoolean("turret-follows-look", true);
+        hullBlock = blockData(config.getString("visual-blocks.hull", "LIGHT_GRAY_CONCRETE"), Material.LIGHT_GRAY_CONCRETE);
+        trackBlock = blockData(config.getString("visual-blocks.track", "BLACK_CONCRETE"), Material.BLACK_CONCRETE);
+        turretBlock = blockData(config.getString("visual-blocks.turret", "LIGHT_GRAY_CONCRETE"), Material.LIGHT_GRAY_CONCRETE);
+        barrelBlock = blockData(config.getString("visual-blocks.barrel", "GRAY_CONCRETE"), Material.GRAY_CONCRETE);
     }
 
     private BlockData blockData(String name, Material fallback) {
@@ -245,6 +249,13 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
         if (!(sender instanceof Player player)) {
             sender.sendMessage("§cAls Konsole bitte /panzer place <welt> <x> <y> <z> benutzen.");
             return true;
+        }
+
+        // Ein Spieler, ein Panzer: sonst stehen beim oeffnen mehrere Fahrzeuge herum.
+        for (Map.Entry<UUID, TankState> entry : new HashMap<>(tanks).entrySet()) {
+            if (entry.getValue().owner.equals(player.getUniqueId())) {
+                deleteTank(entry.getKey(), entry.getValue());
+            }
         }
 
         Horse tank = spawnTank(player.getUniqueId(), player.getLocation());
@@ -484,7 +495,12 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
 
     private Egg fireShell(Entity vehicle) {
         Vector direction = direction(vehicle);
-        Location muzzle = vehicle.getLocation().add(0, 1.2, 0).add(direction.clone().multiply(1.3));
+        Aim aim = aimOf(vehicle);
+        Location muzzle = new Location(aim.base.getWorld(),
+                aim.pivotX + aim.turret.forwardX * BARREL_LENGTH,
+                aim.pivotY + 0.02,
+                aim.pivotZ + aim.turret.forwardZ * BARREL_LENGTH,
+                aim.turret.yaw, 0.0f);
 
         Egg shell = vehicle.getWorld().spawn(muzzle, Egg.class);
         if (shell == null) {
@@ -495,6 +511,10 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
         shell.setCustomNameVisible(false);
         shell.setVisualFire(false);
         shell.getPersistentDataContainer().set(shellKey, PersistentDataType.BYTE, (byte) 1);
+
+        // Mundungsfeuer aus dem Rohr
+        muzzle.getWorld().spawnParticle(Particle.EXPLOSION_EMITTER, muzzle, 1);
+        muzzle.getWorld().spawnParticle(Particle.WHITE_SMOKE, muzzle, 4, 0.15, 0.15, 0.15);
         return shell;
     }
 
@@ -623,23 +643,69 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
     // Position des Panzers teleportiert — Richtung und Groesse kommen aus der
     // Transformation.
 
-    /** Ein Bauteil: Block, Offset relativ zum Panzer (x rechts, z vorn), Groesse. */
-    private record Part(BlockData block, float x, float y, float z, float scale) { }
+    /**
+     * Ein Bauteil: Block, Offset (x rechts, y hoch, z vorn), Groesse.
+     * Bauteile mit turret=true haengen am Turm und drehen mit der Blickrichtung.
+     * pitch kippt den Block um die eigene Querachse (fuer die schraege Frontplatte).
+     */
+    private record Part(BlockData block, float x, float y, float z, float scale, boolean turret, float pitch) { }
+
+    private static Part hullPart(BlockData block, float x, float y, float z, float scale) {
+        return new Part(block, x, y, z, scale, false, 0.0f);
+    }
+
+    private static Part hullPart(BlockData block, float x, float y, float z, float scale, float pitch) {
+        return new Part(block, x, y, z, scale, false, pitch);
+    }
+
+    private static Part turretPart(BlockData block, float x, float y, float z, float scale) {
+        return new Part(block, x, y, z, scale, true, 0.0f);
+    }
+
+    /** Drehpunkt des Turms in Panzerkoordinaten. */
+    private static final float TURRET_PIVOT_X = 0.0f;
+    private static final float TURRET_PIVOT_Y = 1.45f;
+    private static final float TURRET_PIVOT_Z = -0.15f;
+
+    /** Laenge des Rohrs ab Turmdrehpunkt — bestimmt auch, wo die Granate startet. */
+    private static final float BARREL_LENGTH = 2.35f;
 
     private List<Part> modelParts() {
         List<Part> parts = new ArrayList<>();
-        for (float z : new float[] { -0.9f, 0.0f, 0.9f }) {
-            parts.add(new Part(trackBlock, -0.85f, 0.35f, z, 0.5f));
-            parts.add(new Part(trackBlock, 0.85f, 0.35f, z, 0.5f));
-        }
-        for (float x : new float[] { -0.8f, 0.0f, 0.8f }) {
-            for (float z : new float[] { -0.6f, 0.4f }) {
-                parts.add(new Part(hullBlock, x, 1.0f, z, 0.85f));
+        float[] length = { -0.95f, 0.0f, 0.95f };
+        float[] width = { -0.72f, 0.0f, 0.72f };
+
+        // Wanne: flach und lang statt hoch und wuerfelig
+        for (float z : length) {
+            for (float x : width) {
+                parts.add(hullPart(hullBlock, x, 0.80f, z, 0.78f));
             }
         }
-        parts.add(new Part(turretBlock, 0.0f, 1.75f, -0.1f, 0.7f));
-        parts.add(new Part(barrelBlock, 0.0f, 1.8f, 0.75f, 0.28f));
-        parts.add(new Part(barrelBlock, 0.0f, 1.8f, 1.15f, 0.2f));
+        // schraege Frontwanne (Gleitschutz wie beim Leopard)
+        for (float x : width) {
+            parts.add(hullPart(hullBlock, x, 1.02f, 1.35f, 0.55f, 35.0f));
+        }
+        // Ketten und Seitenschoerzen
+        for (float z : length) {
+            parts.add(hullPart(trackBlock, -1.05f, 0.30f, z, 0.55f));
+            parts.add(hullPart(trackBlock, 1.05f, 0.30f, z, 0.55f));
+        }
+        for (float z : new float[] { -0.95f, 0.95f }) {
+            parts.add(hullPart(hullBlock, -1.05f, 0.62f, z, 0.30f));
+            parts.add(hullPart(hullBlock, 1.05f, 0.62f, z, 0.30f));
+        }
+        // Turm: flache Schachtel mit Heckanbau und Blende
+        parts.add(turretPart(turretBlock, -0.42f, 0.0f, -0.35f, 0.60f));
+        parts.add(turretPart(turretBlock, 0.42f, 0.0f, -0.35f, 0.60f));
+        parts.add(turretPart(turretBlock, -0.42f, 0.0f, 0.35f, 0.60f));
+        parts.add(turretPart(turretBlock, 0.42f, 0.0f, 0.35f, 0.60f));
+        parts.add(turretPart(turretBlock, 0.0f, 0.02f, -0.75f, 0.50f));
+        parts.add(turretPart(turretBlock, 0.0f, -0.05f, 0.62f, 0.45f));
+        // Rohr mit Mundungsbremse
+        parts.add(turretPart(barrelBlock, 0.0f, 0.02f, 1.05f, 0.22f));
+        parts.add(turretPart(barrelBlock, 0.0f, 0.02f, 1.45f, 0.19f));
+        parts.add(turretPart(barrelBlock, 0.0f, 0.02f, 1.85f, 0.19f));
+        parts.add(turretPart(barrelBlock, 0.0f, 0.02f, 2.10f, 0.26f));
         return parts;
     }
 
@@ -672,7 +738,11 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
         for (Part part : state.parts) {
             BlockDisplay display = world.spawn(vehicle.getLocation(), BlockDisplay.class);
             display.setBlock(part.block());
-            display.setTransformation(new Transformation(new Vector3f(0.0f, 0.0f, 0.0f), new Quaternionf(),
+            Quaternionf tilt = new Quaternionf();
+            if (part.pitch() != 0.0f) {
+                tilt.rotateX((float) Math.toRadians(part.pitch()));
+            }
+            display.setTransformation(new Transformation(new Vector3f(0.0f, 0.0f, 0.0f), tilt,
                     new Vector3f(part.scale(), part.scale(), part.scale()), new Quaternionf()));
             display.setBillboard(Display.Billboard.FIXED);
             display.setBrightness(new Display.Brightness(15, 15));
@@ -688,21 +758,65 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
         }
     }
 
-    private void positionVisuals(Entity vehicle, TankState state) {
+    /** Richtungsvektoren zu einem Gier-Winkel: forward = Blick, right = Rechte Hand. */
+    private static final class Basis {
+        final double forwardX;
+        final double forwardZ;
+        final double rightX;
+        final double rightZ;
+        final float yaw;
+
+        Basis(float yaw) {
+            this.yaw = yaw;
+            double radians = Math.toRadians(yaw);
+            this.forwardX = -Math.sin(radians);
+            this.forwardZ = Math.cos(radians);
+            this.rightX = -Math.cos(radians);
+            this.rightZ = -Math.sin(radians);
+        }
+    }
+
+    /** Wo der Turm sitzt und in welche Richtung er zielt. */
+    private Aim aimOf(Entity vehicle) {
         Location base = vehicle.getLocation();
+        Basis hull = new Basis(base.getYaw());
+        Entity rider = vehicle.getPassenger();
+        float aimYaw = turretFollowsLook && rider != null ? rider.getLocation().getYaw() : base.getYaw();
+        Basis turret = new Basis(aimYaw);
+        double pivotX = base.getX() + hull.forwardX * TURRET_PIVOT_Z + hull.rightX * TURRET_PIVOT_X;
+        double pivotZ = base.getZ() + hull.forwardZ * TURRET_PIVOT_Z + hull.rightZ * TURRET_PIVOT_X;
+        return new Aim(base, hull, turret, pivotX, base.getY() + TURRET_PIVOT_Y, pivotZ);
+    }
+
+    private static final class Aim {
+        final Location base;
+        final Basis hull;
+        final Basis turret;
+        final double pivotX;
+        final double pivotY;
+        final double pivotZ;
+
+        Aim(Location base, Basis hull, Basis turret, double pivotX, double pivotY, double pivotZ) {
+            this.base = base;
+            this.hull = hull;
+            this.turret = turret;
+            this.pivotX = pivotX;
+            this.pivotY = pivotY;
+            this.pivotZ = pivotZ;
+        }
+    }
+
+    private void positionVisuals(Entity vehicle, TankState state) {
+        Aim aim = aimOf(vehicle);
         if (state.lastVisualLocation != null
-                && state.lastVisualLocation.getWorld() == base.getWorld()
-                && state.lastVisualLocation.distanceSquared(base) < 0.0001
-                && Math.abs(state.lastVisualLocation.getYaw() - base.getYaw()) < 0.5f) {
+                && state.lastVisualLocation.getWorld() == aim.base.getWorld()
+                && state.lastVisualLocation.distanceSquared(aim.base) < 0.0001
+                && Math.abs(state.lastVisualLocation.getYaw() - aim.base.getYaw()) < 0.5f
+                && Math.abs(state.lastAimYaw - aim.turret.yaw) < 0.5f) {
             return;
         }
-        state.lastVisualLocation = base.clone();
-
-        double radians = Math.toRadians(base.getYaw());
-        double forwardX = -Math.sin(radians);
-        double forwardZ = Math.cos(radians);
-        double rightX = -Math.cos(radians);
-        double rightZ = -Math.sin(radians);
+        state.lastVisualLocation = aim.base.clone();
+        state.lastAimYaw = aim.turret.yaw;
 
         for (int i = 0; i < state.visuals.size() && i < state.parts.size(); i++) {
             Entity display = state.visuals.get(i);
@@ -710,9 +824,14 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
                 continue;
             }
             Part part = state.parts.get(i);
-            double x = base.getX() + forwardX * part.z() + rightX * part.x();
-            double z = base.getZ() + forwardZ * part.z() + rightZ * part.x();
-            display.teleport(new Location(base.getWorld(), x, base.getY() + part.y(), z, base.getYaw(), 0.0f));
+            Basis basis = part.turret() ? aim.turret : aim.hull;
+            double originX = part.turret() ? aim.pivotX : aim.base.getX();
+            double originZ = part.turret() ? aim.pivotZ : aim.base.getZ();
+            double originY = part.turret() ? aim.pivotY : aim.base.getY();
+
+            double x = originX + basis.forwardX * part.z() + basis.rightX * part.x();
+            double z = originZ + basis.forwardZ * part.z() + basis.rightZ * part.x();
+            display.teleport(new Location(aim.base.getWorld(), x, originY + part.y(), z, basis.yaw, 0.0f));
         }
     }
 
