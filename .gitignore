@@ -1,0 +1,7 @@
+build/
+*.class
+*.jar
+!dist/*.jar
+.idea/
+.vscode/
+*.iml
