@@ -1,5 +1,6 @@
 package dev.timoholm.panzer;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -18,12 +19,15 @@ import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.entity.BlockDisplay;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Egg;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Horse;
@@ -43,7 +47,10 @@ import org.bukkit.event.vehicle.VehicleEnterEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Transformation;
 import org.bukkit.util.Vector;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import net.kyori.adventure.text.Component;
 
@@ -74,6 +81,13 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
     private long shellTimeoutMillis;
     private boolean debug;
 
+    private boolean visuals;
+    private boolean hideHorse;
+    private BlockData hullBlock;
+    private BlockData trackBlock;
+    private BlockData turretBlock;
+    private BlockData barrelBlock;
+
     private final Map<UUID, TankState> tanks = new HashMap<>();
     private final Set<UUID> explosionImmunity = new HashSet<>();
 
@@ -82,6 +96,9 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
         int ammo;
         long lastShot;
         long reloadEnd;
+        Location lastVisualLocation;
+        final List<Entity> visuals = new ArrayList<>();
+        List<Part> parts = new ArrayList<>();
     }
 
     @Override
@@ -100,13 +117,20 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         getServer().getScheduler().runTaskTimer(this, this::updateHud, 20L, 10L);
-        getLogger().info("Panzer ist aktiv. Munition: " + ammoMax + ", Explosion: " + explosionPower);
+        getServer().getScheduler().runTaskTimer(this, this::updateVisuals, 1L, 1L);
+        getLogger().info("Panzer ist aktiv. Munition: " + ammoMax + ", Explosion: " + explosionPower
+                + (visuals ? ", Block-Modell: an" : ", Block-Modell: aus"));
     }
 
     @Override
     public void onDisable() {
-        for (UUID id : tanks.keySet()) {
-            Entity entity = Bukkit.getEntity(id);
+        for (Map.Entry<UUID, TankState> entry : tanks.entrySet()) {
+            for (Entity visual : entry.getValue().visuals) {
+                if (visual.isValid()) {
+                    visual.remove();
+                }
+            }
+            Entity entity = Bukkit.getEntity(entry.getKey());
             if (entity != null) {
                 entity.remove();
             }
@@ -136,6 +160,21 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
         shellTimeoutMillis = Math.max(1, config.getInt("shell-timeout-seconds", 6)) * 1000L;
 
         debug = config.getBoolean("debug", false);
+
+        visuals = config.getBoolean("visuals", true);
+        hideHorse = config.getBoolean("hide-horse", true);
+        hullBlock = blockData(config.getString("visual-blocks.hull", "IRON_BLOCK"), Material.IRON_BLOCK);
+        trackBlock = blockData(config.getString("visual-blocks.track", "POLISHED_BLACKSTONE"), Material.POLISHED_BLACKSTONE);
+        turretBlock = blockData(config.getString("visual-blocks.turret", "IRON_BLOCK"), Material.IRON_BLOCK);
+        barrelBlock = blockData(config.getString("visual-blocks.barrel", "IRON_BARS"), Material.IRON_BARS);
+    }
+
+    private BlockData blockData(String name, Material fallback) {
+        Material material = Material.matchMaterial(name == null ? "" : name);
+        if (material == null || !material.isBlock()) {
+            material = fallback;
+        }
+        return material.createBlockData();
     }
 
     @Override
@@ -167,6 +206,8 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
             sender.sendMessage("§7Munition: §f" + ammoMax + " §7Nachladen: §f" + (reloadMillis / 1000) + "s");
             sender.sendMessage("§7Explosion: §f" + explosionPower + " §7Blöcke zerstören: §f" + breakBlocks);
             sender.sendMessage("§7Schussauslöser: §f" + fireItem + " §7Leben: §f" + tankHealth);
+            sender.sendMessage("§7Block-Modell: §f" + (visuals ? "an (" + modelParts().size() + " Bloecke)" : "aus")
+                    + " §7Pferd versteckt: §f" + hideHorse);
             return true;
         }
 
@@ -214,7 +255,7 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
 
         if (mount) {
             tank.addPassenger(player);
-            giveFireItemIfNeeded(player);
+            equipFireItem(player);
             player.sendMessage("§aPanzer gesetzt. §7WASD = fahren, Rechtsklick mit §f" + fireItem + "§7 = feuern.");
         } else {
             player.sendMessage("§aPanzer abgestellt.");
@@ -222,21 +263,51 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
         return true;
     }
 
-    /** Der Schussausloeser bringt nichts, wenn er fehlt — also automatisch geben. */
-    private void giveFireItemIfNeeded(Player player) {
-        for (ItemStack item : player.getInventory().getStorageContents()) {
-            if (item != null && item.getType() == fireItem) {
-                return;
+    /**
+     * Der Zünder muss in der Haupt Hand liegen, sonst feuert der Rechtsklick nicht.
+     * Vorhandene Zünder werden aus dem Inventar nach vorn geholt, sonst wird einer
+     * neu erzeugt. Was vorher in der Hand lag, geht dabei nicht verloren.
+     */
+    private void equipFireItem(Player player) {
+        ItemStack held = player.getInventory().getItemInMainHand();
+        List<Integer> slots = new ArrayList<>();
+        ItemStack[] storage = player.getInventory().getStorageContents();
+        for (int slot = 0; slot < storage.length; slot++) {
+            if (storage[slot] != null && storage[slot].getType() == fireItem) {
+                slots.add(slot);
             }
         }
+
+        if (!slots.isEmpty()) {
+            int slot = slots.get(0);
+            ItemStack rod = storage[slot];
+            if (slot == player.getInventory().getHeldItemSlot()) {
+                return;
+            }
+            player.getInventory().setItem(slot, held.getType() == air() ? null : held);
+            player.getInventory().setItemInMainHand(rod);
+            return;
+        }
+
         ItemStack item = new ItemStack(fireItem);
         var meta = item.getItemMeta();
         if (meta != null) {
             meta.setDisplayName("§6Zünder §7(Panzer-Kanone)");
             item.setItemMeta(meta);
         }
-        player.getInventory().addItem(item);
+        if (held.getType() != air()) {
+            player.getInventory().addItem(held);
+        }
+        player.getInventory().setItemInMainHand(item);
         player.sendMessage("§7Du hast einen §f" + fireItem + "§7 als Zünder erhalten.");
+    }
+
+    private Material air() {
+        try {
+            return Material.AIR;
+        } catch (NullPointerException ex) {
+            return Material.BARRIER;
+        }
     }
 
     private boolean removeCommand(CommandSender sender) {
@@ -249,15 +320,28 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
             if (!sender.hasPermission("panzer.admin") && owner == null) {
                 continue;
             }
-            Entity entity = Bukkit.getEntity(entry.getKey());
-            if (entity != null) {
-                entity.remove();
-            }
-            tanks.remove(entry.getKey());
+            deleteTank(entry.getKey(), entry.getValue());
             removed++;
         }
         sender.sendMessage("§aPanzer entfernt: §f" + removed);
         return true;
+    }
+
+    /** Entfernt den Panzer und alle seine Display-Bloecke. */
+    private void deleteTank(UUID tankId, TankState state) {
+        if (state != null) {
+            for (Entity visual : state.visuals) {
+                if (visual.isValid()) {
+                    visual.remove();
+                }
+            }
+            state.visuals.clear();
+        }
+        Entity entity = Bukkit.getEntity(tankId);
+        if (entity != null) {
+            entity.remove();
+        }
+        tanks.remove(tankId);
     }
 
     private Horse spawnTank(UUID owner, Location location) {
@@ -292,6 +376,11 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
         }
 
         tank.getPersistentDataContainer().set(tankKey, PersistentDataType.STRING, owner.toString());
+
+        // Das Block-Modell verdeckt das Pferd — dann darf es nicht durchscheinen.
+        if (visuals && hideHorse) {
+            tank.setInvisible(true);
+        }
 
         TankState state = new TankState();
         state.owner = owner;
@@ -469,10 +558,17 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
 
     @EventHandler
     public void onDeath(EntityDeathEvent event) {
-        TankState state = tanks.remove(event.getEntity().getUniqueId());
+        UUID tankId = event.getEntity().getUniqueId();
+        TankState state = tanks.remove(tankId);
         if (state == null) {
             return;
         }
+        for (Entity visual : state.visuals) {
+            if (visual.isValid()) {
+                visual.remove();
+            }
+        }
+        state.visuals.clear();
         event.getDrops().clear();
         event.setDroppedExp(0);
 
@@ -489,11 +585,7 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
     public void onQuit(PlayerQuitEvent event) {
         for (Map.Entry<UUID, TankState> entry : new HashMap<>(tanks).entrySet()) {
             if (entry.getValue().owner.equals(event.getPlayer().getUniqueId())) {
-                Entity entity = Bukkit.getEntity(entry.getKey());
-                if (entity != null) {
-                    entity.remove();
-                }
-                tanks.remove(entry.getKey());
+                deleteTank(entry.getKey(), entry.getValue());
             }
         }
     }
@@ -522,6 +614,116 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
             }
             player.sendActionBar(Component.text(bar));
         }
+    }
+
+    // ------------------------------------------------------------------ Modell
+    //
+    // Paper 26.2 hat keine Entitaeten-Anbindung fuer Display-Entitaeten
+    // (kein setAttachmentEntity). Die Bloecke werden deshalb jedem Tick auf die
+    // Position des Panzers teleportiert — Richtung und Groesse kommen aus der
+    // Transformation.
+
+    /** Ein Bauteil: Block, Offset relativ zum Panzer (x rechts, z vorn), Groesse. */
+    private record Part(BlockData block, float x, float y, float z, float scale) { }
+
+    private List<Part> modelParts() {
+        List<Part> parts = new ArrayList<>();
+        for (float z : new float[] { -0.9f, 0.0f, 0.9f }) {
+            parts.add(new Part(trackBlock, -0.85f, 0.35f, z, 0.5f));
+            parts.add(new Part(trackBlock, 0.85f, 0.35f, z, 0.5f));
+        }
+        for (float x : new float[] { -0.8f, 0.0f, 0.8f }) {
+            for (float z : new float[] { -0.6f, 0.4f }) {
+                parts.add(new Part(hullBlock, x, 1.0f, z, 0.85f));
+            }
+        }
+        parts.add(new Part(turretBlock, 0.0f, 1.75f, -0.1f, 0.7f));
+        parts.add(new Part(barrelBlock, 0.0f, 1.8f, 0.75f, 0.28f));
+        parts.add(new Part(barrelBlock, 0.0f, 1.8f, 1.15f, 0.2f));
+        return parts;
+    }
+
+    private void updateVisuals() {
+        if (tanks.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<UUID, TankState> entry : new HashMap<>(tanks).entrySet()) {
+            TankState state = entry.getValue();
+            Entity vehicle = Bukkit.getEntity(entry.getKey());
+            if (vehicle == null || !vehicle.isValid()) {
+                clearVisuals(state);
+                continue;
+            }
+            if (!visuals) {
+                clearVisuals(state);
+                continue;
+            }
+            if (state.visuals.isEmpty()) {
+                buildVisuals(vehicle, state);
+            }
+            positionVisuals(vehicle, state);
+        }
+    }
+
+    private void buildVisuals(Entity vehicle, TankState state) {
+        World world = vehicle.getWorld();
+        state.parts = modelParts();
+        state.visuals.clear();
+        for (Part part : state.parts) {
+            BlockDisplay display = world.spawn(vehicle.getLocation(), BlockDisplay.class);
+            display.setBlock(part.block());
+            display.setTransformation(new Transformation(new Vector3f(0.0f, 0.0f, 0.0f), new Quaternionf(),
+                    new Vector3f(part.scale(), part.scale(), part.scale()), new Quaternionf()));
+            display.setBillboard(Display.Billboard.FIXED);
+            display.setBrightness(new Display.Brightness(15, 15));
+            display.setShadowRadius(0.0f);
+            display.setInvulnerable(true);
+            display.setPersistent(false);
+            display.setSilent(true);
+            display.setCustomNameVisible(false);
+            state.visuals.add(display);
+        }
+        if (debug) {
+            getLogger().info("Modell gebaut: " + state.visuals.size() + " Display-Blocke");
+        }
+    }
+
+    private void positionVisuals(Entity vehicle, TankState state) {
+        Location base = vehicle.getLocation();
+        if (state.lastVisualLocation != null
+                && state.lastVisualLocation.getWorld() == base.getWorld()
+                && state.lastVisualLocation.distanceSquared(base) < 0.0001
+                && Math.abs(state.lastVisualLocation.getYaw() - base.getYaw()) < 0.5f) {
+            return;
+        }
+        state.lastVisualLocation = base.clone();
+
+        double radians = Math.toRadians(base.getYaw());
+        double forwardX = -Math.sin(radians);
+        double forwardZ = Math.cos(radians);
+        double rightX = -Math.cos(radians);
+        double rightZ = -Math.sin(radians);
+
+        for (int i = 0; i < state.visuals.size() && i < state.parts.size(); i++) {
+            Entity display = state.visuals.get(i);
+            if (!display.isValid()) {
+                continue;
+            }
+            Part part = state.parts.get(i);
+            double x = base.getX() + forwardX * part.z() + rightX * part.x();
+            double z = base.getZ() + forwardZ * part.z() + rightZ * part.x();
+            display.teleport(new Location(base.getWorld(), x, base.getY() + part.y(), z, base.getYaw(), 0.0f));
+        }
+    }
+
+    private void clearVisuals(TankState state) {
+        for (Entity visual : state.visuals) {
+            if (visual.isValid()) {
+                visual.remove();
+            }
+        }
+        state.visuals.clear();
+        state.parts.clear();
     }
 
     private boolean selfTest(CommandSender sender) {
@@ -559,13 +761,34 @@ public final class PanzerPlugin extends JavaPlugin implements Listener, CommandE
             original.update(true);
         }
         report(sender, "Explosion wirkt auf Bloecke (break-blocks=" + breakBlocks + ")", brokeBlocks);
+
+        // Modellnachweis: Display-Bloecke muessen entstehen und am Panzer haengen.
+        int modelBlocks = 0;
+        boolean modelPlaced = false;
         if (tank != null) {
-            tanks.remove(tank.getUniqueId());
-            tank.remove();
+            updateVisuals();
+            TankState visualState = tanks.get(tank.getUniqueId());
+            if (visualState != null) {
+                modelBlocks = visualState.visuals.size();
+                for (Entity visual : visualState.visuals) {
+                    if (visual.isValid() && visual.getLocation().distance(tank.getLocation()) > 0.3) {
+                        modelPlaced = true;
+                        break;
+                    }
+                }
+            }
+        }
+        report(sender, "Block-Modell wird gebaut (" + modelBlocks + " Bloecke)",
+                !visuals || modelBlocks >= modelParts().size());
+        report(sender, "Block-Modell sitzt am Panzer", !visuals || modelPlaced);
+
+        if (tank != null) {
+            deleteTank(tank.getUniqueId(), tanks.get(tank.getUniqueId()));
         }
         report(sender, "Panzer wird sauber entfernt", tankId == null || Bukkit.getEntity(tankId) == null);
 
-        boolean ok = spawned && healthOk && state != null && state.ammo == ammoMax && shell != null && brokeBlocks;
+        boolean ok = spawned && healthOk && state != null && state.ammo == ammoMax && shell != null
+                && brokeBlocks && (!visuals || (modelBlocks >= modelParts().size() && modelPlaced));
         sender.sendMessage(ok ? "§aSelftest erfolgreich." : "§cSelftest fehlgeschlagen — siehe Log.");
         getLogger().info("Selftest: ok=" + ok);
         return true;
