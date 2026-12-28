@@ -1,0 +1,36 @@
+# Gegenstand, mit dem du in der Haupt Hand durch Rechtsklick feuerst.
+# Standard: Blaze-Stab. Name egal, nur der Materialtyp zaehlt.
+fire-item: BLAZE_ROD
+
+# Schuss pro Panzer, bevor nachgeladen werden muss.
+ammo: 5
+
+# Sekunden, die das Nachladen dauert.
+reload-seconds: 10
+
+# Mindestabstand zwischen zwei Schuessen in Ticks (20 = 1 Sekunde).
+cooldown-ticks: 20
+
+# Starke der Explosion (TNT ist 4.0).
+explosion-power: 2.5
+
+# true: Die Kanone zerstoert Bloecke. Fuer Taj Mahal / Buerohochhaus ggf. auf false setzen.
+break-blocks: true
+
+# true: Fahrer und Panzer nehmen durch den eigenen Schuss Schaden.
+self-damage: false
+
+# Lebenspunkte des Panzers (ein Pferd hat 15, ein Eisengolem 100).
+tank-health: 60
+
+# Bewegungsgeschwindigkeit (Pferde liegen bei etwa 0.20 bis 0.33).
+tank-speed: 0.2
+
+# Fluggeschwindigkeit der Granate in Bloecken pro Tick.
+shell-speed: 2.0
+
+# Sekunden, nachdem die Granate auch in der Luft explodiert.
+shell-timeout-seconds: 6
+
+# true: Jeden Schuss und jede Explosion ins Server-Log schreiben.
+debug: false
