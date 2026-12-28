@@ -10,8 +10,10 @@ wie Eaglercraft.
 ## Funktionen
 
 - Fahren mit **WASD**, Feuern per **Rechtsklick** mit dem Zünder in der Hand.
+- Der Zünder wandert beim Setzen **automatisch in die Haupt Hand**.
 - **Munition mit Nachladen**: standardmäßig 5 Schuss, danach 10 Sekunden Nachladen.
 - Echte Explosionen mit einstellbarer Stärke und optionalem Blockschaaden.
+- **Block-Modell** (Rumpf, Ketten, Turm, Rohr) aus Display-Entitäten.
 - Actionbar-Leiste mit Restmunition und Nachlade-Timer.
 - Eigentum: Nur wer den Panzer gesetzt hat, darf ihn fahren und abfeuern.
 - `/panzer selftest` prüft die Installation ohne zweiten Spieler.
@@ -21,8 +23,13 @@ wie Eaglercraft.
 
 Der Panzer ist intern ein **gezähmtes, gesatteltes Pferd** (grau, kann nicht springen,
 60 Leben). Das ist Absicht: Das Reiten eines Pferds ist Vanilla-Eingabe, deshalb
-funktioniert die WASD-Steuerung auf jedem Client — auch im Browser. Ein
-Block-Display-Modell ist als späterer Schritt geplant.
+funktioniert die WASD-Steuerung auf jedem Client — auch im Browser.
+
+Sichtbar ist ein **Modell aus 15 Block-Display-Entitäten** (eiserner Rumpf, dunkle
+Ketten, Turm, Rohr). Paper 26.2 hat keine Anbindungs-API für Display-Entitäten,
+deshalb teleportiert das Plugin die Bloecke jeden Tick auf den Panzer und dreht sie
+mit dessen Blickrichtung. Das Pferd selbst wird unsichtbar, solange das Modell an ist
+(`hide-horse`).
 
 ## Installation
 
@@ -36,8 +43,9 @@ Block-Display-Modell ist als späterer Schritt geplant.
 /panzer
 ```
 
-Das setzt einen Panzer unter dich, lässt dich aufsteigen und gibt dir den Zünder,
-falls du keinen hast.
+Das setzt einen Panzer unter dich, lässt dich aufsteigen und legt den Zünder in die
+Haupt Hand (vorhandene Zünder werden aus dem Inventar geholt, sonst bekommst du einen
+neuen).
 
 ### Steuerung
 
@@ -46,6 +54,7 @@ falls du keinen hast.
 | WASD | Panzer fahren |
 | Rechtsklick mit Zünder (Standard: Blaze-Stab) | eine Granate feuern |
 | `E` / Absteigen | Panzer verlassen |
+| F5 | Außenansicht (zum Fahren zu empfehlen) |
 
 Granaten explodieren beim Aufprall — oder nach `shell-timeout-seconds` in der Luft.
 
@@ -63,6 +72,8 @@ PASS Panzer-Leben ist 60.0
 PASS Munition startet voll (5)
 PASS Schuss wird als Projektil mit Marker erzeugt
 PASS Explosion wirkt auf Bloecke (break-blocks=true)
+PASS Block-Modell wird gebaut (15 Bloecke)
+PASS Block-Modell sitzt am Panzer
 PASS Panzer wird sauber entfernt
 Selftest erfolgreich.
 ```
@@ -103,6 +114,13 @@ tank-health: 60
 tank-speed: 0.2
 shell-speed: 2.0
 shell-timeout-seconds: 6
+visuals: true
+hide-horse: true
+visual-blocks:
+  hull: IRON_BLOCK
+  track: POLISHED_BLACKSTONE
+  turret: IRON_BLOCK
+  barrel: IRON_BLOCK
 debug: false
 ```
 
@@ -137,6 +155,14 @@ zäher als ein Pferd.
 
 Fluggeschwindigkeit der Granate in Blöcken pro Tick und wie lange sie fliegt, bevor
 sie in der Luft explodiert.
+
+### visuals / hide-horse / visual-blocks
+
+Mit `visuals: true` besteht der Panzer aus 15 Block-Display-Entitäten. Auf `false`
+setzen, wenn dein Client keine Display-Entitäten anzeigt oder dir das nackte Pferd
+lieber ist. `hide-horse: true` macht das Pferd unter dem Modell unsichtbar — wenn
+Modell und Pferd zusammen komisch aussehen, hier abschalten. `visual-blocks` nimmt
+beliebige Materialnamen pro Bauteil (`hull`, `track`, `turret`, `barrel`).
 
 ### debug
 
@@ -193,6 +219,13 @@ Release-Asset veröffentlicht.
 - Der Zünder muss in der **Haupt Hand** sein (Standard: Blaze-Stab).
 - Du musst der Eigentümer des Panzers sein.
 - Schau auf die Actionbar: läuft dort der Nachlade-Timer, ist die Kanone leer.
+
+### Das Modell ist nicht zu sehen
+
+- Dein Client muss Display-Entitäten können (Minecraft 1.17.1 und neuer). Ältere
+  Browser-Builds tun es manchmal nicht — dann `visuals: false` und `/panzer reload`.
+- Das Modell entsteht beim Setzen eines Panzers neu; nach einer Config-Änderung also
+  einen neuen Panzer setzen.
 
 ### Die Landschaft wird zerlegt
 
