@@ -13,7 +13,8 @@ wie Eaglercraft.
 - Der Zünder wandert beim Setzen **automatisch in die Haupt Hand**.
 - **Munition mit Nachladen**: standardmäßig 5 Schuss, danach 10 Sekunden Nachladen.
 - Echte Explosionen mit einstellbarer Stärke und optionalem Blockschaaden.
-- **Block-Modell** (Rumpf, Ketten, Turm, Rohr) aus Display-Entitäten.
+- **Block-Modell** (32 Bloecke): flache Wanne mit schiefer Front, Ketten mit
+  Seitenschoerzen, ein **Turm, der sich mit deinem Blick dreht**, und ein langes Rohr.
 - Actionbar-Leiste mit Restmunition und Nachlade-Timer.
 - Eigentum: Nur wer den Panzer gesetzt hat, darf ihn fahren und abfeuern.
 - `/panzer selftest` prüft die Installation ohne zweiten Spieler.
@@ -25,11 +26,14 @@ Der Panzer ist intern ein **gezähmtes, gesatteltes Pferd** (grau, kann nicht sp
 60 Leben). Das ist Absicht: Das Reiten eines Pferds ist Vanilla-Eingabe, deshalb
 funktioniert die WASD-Steuerung auf jedem Client — auch im Browser.
 
-Sichtbar ist ein **Modell aus 15 Block-Display-Entitäten** (eiserner Rumpf, dunkle
-Ketten, Turm, Rohr). Paper 26.2 hat keine Anbindungs-API für Display-Entitäten,
-deshalb teleportiert das Plugin die Bloecke jeden Tick auf den Panzer und dreht sie
-mit dessen Blickrichtung. Das Pferd selbst wird unsichtbar, solange das Modell an ist
-(`hide-horse`).
+Sichtbar ist ein **Modell aus 32 Block-Display-Entitäten**: eine flache, lange Wanne
+mit schiefer Frontplatte, schwarze Ketten mit Seitenschürzen, Turm und langes Rohr.
+Turm und Rohr zielen dorthin, wohin du schaust (`turret-follows-look`), die Wanne folgt
+der Fahrtrichtung.
+
+Paper 26.2 hat keine Anbindungs-API für Display-Entitäten, deshalb teleportiert das
+Plugin die Bloecke jeden Tick auf den Panzer und dreht sie mit dessen Blickrichtung.
+Das Pferd selbst wird unsichtbar, solange das Modell an ist (`hide-horse`).
 
 ## Installation
 
@@ -72,7 +76,7 @@ PASS Panzer-Leben ist 60.0
 PASS Munition startet voll (5)
 PASS Schuss wird als Projektil mit Marker erzeugt
 PASS Explosion wirkt auf Bloecke (break-blocks=true)
-PASS Block-Modell wird gebaut (15 Bloecke)
+PASS Block-Modell wird gebaut (32 Bloecke)
 PASS Block-Modell sitzt am Panzer
 PASS Panzer wird sauber entfernt
 Selftest erfolgreich.
@@ -116,11 +120,12 @@ shell-speed: 2.0
 shell-timeout-seconds: 6
 visuals: true
 hide-horse: true
+turret-follows-look: true
 visual-blocks:
-  hull: IRON_BLOCK
-  track: POLISHED_BLACKSTONE
-  turret: IRON_BLOCK
-  barrel: IRON_BLOCK
+  hull: LIGHT_GRAY_CONCRETE
+  track: BLACK_CONCRETE
+  turret: LIGHT_GRAY_CONCRETE
+  barrel: GRAY_CONCRETE
 debug: false
 ```
 
@@ -156,13 +161,16 @@ zäher als ein Pferd.
 Fluggeschwindigkeit der Granate in Blöcken pro Tick und wie lange sie fliegt, bevor
 sie in der Luft explodiert.
 
-### visuals / hide-horse / visual-blocks
+### visuals / hide-horse / turret-follows-look / visual-blocks
 
-Mit `visuals: true` besteht der Panzer aus 15 Block-Display-Entitäten. Auf `false`
+Mit `visuals: true` besteht der Panzer aus 32 Block-Display-Entitäten. Auf `false`
 setzen, wenn dein Client keine Display-Entitäten anzeigt oder dir das nackte Pferd
 lieber ist. `hide-horse: true` macht das Pferd unter dem Modell unsichtbar — wenn
-Modell und Pferd zusammen komisch aussehen, hier abschalten. `visual-blocks` nimmt
-beliebige Materialnamen pro Bauteil (`hull`, `track`, `turret`, `barrel`).
+Modell und Pferd zusammen komisch aussehen, hier abschalten. Mit
+`turret-follows-look: true` zeigen Turm und Rohr dorthin, wohin du schaust; mit
+`false` zeigen sie immer nach vorn. `visual-blocks` nimmt beliebige Materialnamen pro
+Bauteil (`hull`, `track`, `turret`, `barrel`) — Beton sieht am besten aus, weil es
+keine Textur-Unruhe hat.
 
 ### debug
 
@@ -219,6 +227,11 @@ Release-Asset veröffentlicht.
 - Der Zünder muss in der **Haupt Hand** sein (Standard: Blaze-Stab).
 - Du musst der Eigentümer des Panzers sein.
 - Schau auf die Actionbar: läuft dort der Nachlade-Timer, ist die Kanone leer.
+
+### Es stehen mehrere Panzer herum
+
+`/panzer` entfernt vorher immer deinen alten Panzer, du hast also genau einen. Beim
+Ausloggen oder wenn ein Panzer zerstört wird, verschwindet er ebenfalls.
 
 ### Das Modell ist nicht zu sehen
 
