@@ -32,18 +32,22 @@ shell-speed: 2.0
 # Sekunden, nachdem die Granate auch in der Luft explodiert.
 shell-timeout-seconds: 6
 
-# true: Der Panzer bekommt ein Block-Modell (Rumpf, Ketten, Turm, Rohr).
+# true: Der Panzer bekommt ein Block-Modell (Wanne, Ketten, Turm, Rohr).
 visuals: true
 
 # true: Das Pferd unter dem Modell wird unsichtbar gemacht.
 hide-horse: true
 
+# true: Der Turm folgt der Blickrichtung, das Rohr zielt also dorthin,
+# wohin du schaust. false: Turm zeigt immer in Fahrtrichtung.
+turret-follows-look: true
+
 # Bloecke fuer das Modell (beliebige Materialnamen).
 visual-blocks:
-  hull: IRON_BLOCK
-  track: POLISHED_BLACKSTONE
-  turret: IRON_BLOCK
-  barrel: IRON_BLOCK
+  hull: LIGHT_GRAY_CONCRETE
+  track: BLACK_CONCRETE
+  turret: LIGHT_GRAY_CONCRETE
+  barrel: GRAY_CONCRETE
 
 # true: Jeden Schuss und jede Explosion ins Server-Log schreiben.
 debug: false
