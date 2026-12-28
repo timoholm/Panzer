@@ -12,7 +12,8 @@ so no client mod is needed — it also works with browser clients such as Eagler
 - The trigger item is moved into your **main hand automatically** when you spawn a tank.
 - **Ammo with reload**: 5 shells by default, then a 10-second reload.
 - Real explosions with configurable power and optional block damage.
-- **Block model** (hull, tracks, turret, barrel) built from display entities.
+- **Block model** (32 blocks): low hull with sloped front, tracks with side skirts,
+  a **turret that turns with your view** and a long barrel with a muzzle brake.
 - Action-bar HUD showing shells left and the reload countdown.
 - Ownership: only the player who spawned a tank can ride and fire it.
 - `/panzer selftest` verifies the installation without a second player.
@@ -24,10 +25,14 @@ The tank is internally a **tamed, saddled horse** (gray, cannot jump, 60 health)
 That is deliberate: riding a horse is vanilla input, so WASD steering works on every
 client, including browser clients.
 
-The visible tank is a **model of 15 block-display entities** (iron hull, dark
-tracks, turret, barrel). Paper 26.2 has no attachment API for display entities, so
-the plugin teleports them to the tank every tick and rotates them with its yaw. The
-horse itself is made invisible while the model is on (`hide-horse`).
+The visible tank is a **model of 32 block-display entities**: a low, long hull with a
+sloped front plate, black tracks with side skirts, a turret and a long barrel. The
+turret and barrel aim where you look (`turret-follows-look`), while the hull follows
+the direction you drive.
+
+Paper 26.2 has no attachment API for display entities, so the plugin teleports them
+to the tank every tick and rotates them with its yaw. The horse itself is made
+invisible while the model is on (`hide-horse`).
 
 ## Installation
 
@@ -69,7 +74,7 @@ PASS Panzer-Leben ist 60.0
 PASS Munition startet voll (5)
 PASS Schuss wird als Projektil mit Marker erzeugt
 PASS Explosion wirkt auf Bloecke (break-blocks=true)
-PASS Block-Modell wird gebaut (15 Bloecke)
+PASS Block-Modell wird gebaut (32 Bloecke)
 PASS Block-Modell sitzt am Panzer
 PASS Panzer wird sauber entfernt
 Selftest erfolgreich.
@@ -113,11 +118,12 @@ shell-speed: 2.0
 shell-timeout-seconds: 6
 visuals: true
 hide-horse: true
+turret-follows-look: true
 visual-blocks:
-  hull: IRON_BLOCK
-  track: POLISHED_BLACKSTONE
-  turret: IRON_BLOCK
-  barrel: IRON_BLOCK
+  hull: LIGHT_GRAY_CONCRETE
+  track: BLACK_CONCRETE
+  turret: LIGHT_GRAY_CONCRETE
+  barrel: GRAY_CONCRETE
 debug: false
 ```
 
@@ -152,13 +158,15 @@ health and speed 0.2, so the tank is slower and much tougher than a horse.
 Flight speed of the shell in blocks per tick, and how long it flies before it
 explodes in the air.
 
-### visuals / hide-horse / visual-blocks
+### visuals / hide-horse / turret-follows-look / visual-blocks
 
-`visuals: true` builds the tank out of 15 block-display entities. Set it to `false`
+`visuals: true` builds the tank out of 32 block-display entities. Set it to `false`
 if your client does not render display entities, or if you prefer the plain horse.
 `hide-horse: true` makes the horse underneath invisible — turn it off if the model
-and the horse look wrong together. `visual-blocks` takes any material name per part
-(`hull`, `track`, `turret`, `barrel`).
+and the horse look wrong together. With `turret-follows-look: true` the turret and
+barrel point where you look; with `false` they always face forward. `visual-blocks`
+takes any material name per part (`hull`, `track`, `turret`, `barrel`) — concrete
+looks best because it has no texture noise.
 
 ### debug
 
@@ -213,6 +221,11 @@ The built `dist/Panzer.jar` is not part of the repository — it is published as
 - The trigger item must be in your **main hand** (default: blaze rod).
 - You must be the owner of the tank.
 - Check the action bar: while it shows a reload countdown, the cannon is empty.
+
+### Several tanks are standing around
+
+`/panzer` always removes your previous tank first, so you get exactly one. Tanks are
+also removed when you log out or when they are destroyed.
 
 ### The model does not show
 
