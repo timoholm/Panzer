@@ -9,8 +9,10 @@ so no client mod is needed — it also works with browser clients such as Eagler
 ## Features
 
 - Drive with **WASD**, fire with **right-click** while holding the trigger item.
+- The trigger item is moved into your **main hand automatically** when you spawn a tank.
 - **Ammo with reload**: 5 shells by default, then a 10-second reload.
 - Real explosions with configurable power and optional block damage.
+- **Block model** (hull, tracks, turret, barrel) built from display entities.
 - Action-bar HUD showing shells left and the reload countdown.
 - Ownership: only the player who spawned a tank can ride and fire it.
 - `/panzer selftest` verifies the installation without a second player.
@@ -20,7 +22,12 @@ so no client mod is needed — it also works with browser clients such as Eagler
 
 The tank is internally a **tamed, saddled horse** (gray, cannot jump, 60 health).
 That is deliberate: riding a horse is vanilla input, so WASD steering works on every
-client, including browser clients. A block-display model is planned as a later step.
+client, including browser clients.
+
+The visible tank is a **model of 15 block-display entities** (iron hull, dark
+tracks, turret, barrel). Paper 26.2 has no attachment API for display entities, so
+the plugin teleports them to the tank every tick and rotates them with its yaw. The
+horse itself is made invisible while the model is on (`hide-horse`).
 
 ## Installation
 
@@ -34,8 +41,8 @@ client, including browser clients. A block-display model is planned as a later s
 /panzer
 ```
 
-That places a tank under you, mounts it and gives you the trigger item if you do
-not already have one.
+That places a tank under you, mounts you and puts the trigger item into your main
+hand (an existing one is taken from your inventory, otherwise you get a new one).
 
 ### Controls
 
@@ -44,6 +51,7 @@ not already have one.
 | WASD | Drive the tank |
 | Right-click with the trigger item (default: blaze rod) | Fire one shell |
 | `E` / dismount | Leave the tank |
+| F5 | Third-person view (recommended while driving) |
 
 Shells explode on impact, or in mid-air after `shell-timeout-seconds`.
 
@@ -61,6 +69,8 @@ PASS Panzer-Leben ist 60.0
 PASS Munition startet voll (5)
 PASS Schuss wird als Projektil mit Marker erzeugt
 PASS Explosion wirkt auf Bloecke (break-blocks=true)
+PASS Block-Modell wird gebaut (15 Bloecke)
+PASS Block-Modell sitzt am Panzer
 PASS Panzer wird sauber entfernt
 Selftest erfolgreich.
 ```
@@ -101,6 +111,13 @@ tank-health: 60
 tank-speed: 0.2
 shell-speed: 2.0
 shell-timeout-seconds: 6
+visuals: true
+hide-horse: true
+visual-blocks:
+  hull: IRON_BLOCK
+  track: POLISHED_BLACKSTONE
+  turret: IRON_BLOCK
+  barrel: IRON_BLOCK
 debug: false
 ```
 
@@ -134,6 +151,14 @@ health and speed 0.2, so the tank is slower and much tougher than a horse.
 
 Flight speed of the shell in blocks per tick, and how long it flies before it
 explodes in the air.
+
+### visuals / hide-horse / visual-blocks
+
+`visuals: true` builds the tank out of 15 block-display entities. Set it to `false`
+if your client does not render display entities, or if you prefer the plain horse.
+`hide-horse: true` makes the horse underneath invisible — turn it off if the model
+and the horse look wrong together. `visual-blocks` takes any material name per part
+(`hull`, `track`, `turret`, `barrel`).
 
 ### debug
 
@@ -188,6 +213,13 @@ The built `dist/Panzer.jar` is not part of the repository — it is published as
 - The trigger item must be in your **main hand** (default: blaze rod).
 - You must be the owner of the tank.
 - Check the action bar: while it shows a reload countdown, the cannon is empty.
+
+### The model does not show
+
+- Your client has to support display entities (Minecraft 1.17.1 and newer). Old
+  browser builds may not — then set `visuals: false` and run `/panzer reload`.
+- The model is rebuilt automatically when a tank is created; after a config change
+  you have to spawn a new tank.
 
 ### The terrain gets wrecked
 
