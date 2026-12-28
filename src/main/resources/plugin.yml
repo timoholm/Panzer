@@ -1,0 +1,20 @@
+name: Panzer
+version: 1.0.0
+main: dev.timoholm.panzer.PanzerPlugin
+api-version: '1.21'
+author: timoholm
+description: Ein fahrbares Fahrzeug mit Kanone fuer Paper-Server.
+prefix: Panzer
+commands:
+  panzer:
+    description: Setzt einen Panzer, der fahren und schießen kann.
+    usage: /panzer [spawn|place|remove|reload|info|selftest]
+    aliases: [tank, panzerkampfwagen]
+    permission: panzer.use
+permissions:
+  panzer.use:
+    description: Darf einen eigenen Panzer setzen und bedienen.
+    default: true
+  panzer.admin:
+    description: Darf die Konfiguration neu laden, den Selftest ausführen und fremde Panzer entfernen.
+    default: op
