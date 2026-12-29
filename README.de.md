@@ -11,7 +11,7 @@ wie Eaglercraft.
 
 - Fahren mit **WASD**, Feuern per **Rechtsklick** mit dem Zünder in der Hand.
 - Der Zünder wandert beim Setzen **automatisch in die Haupt Hand**.
-- **Munition mit Nachladen**: standardmäßig 5 Schuss, danach 10 Sekunden Nachladen.
+- **Munition mit Nachladen**: standardmäßig 5 Schuss, danach 2 Sekunden Nachladen.
 - Echte Explosionen mit einstellbarer Stärke und optionalem Blockschaaden.
 - **Block-Modell** (32 Bloecke): flache Wanne mit schiefer Front, Ketten mit
   Seitenschoerzen, ein **Turm, der sich mit deinem Blick dreht**, und ein langes Rohr.
@@ -109,7 +109,7 @@ Nach dem ersten Start wird `plugins/Panzer/config.yml` erstellt.
 ```yaml
 fire-item: BLAZE_ROD
 ammo: 5
-reload-seconds: 10
+reload-seconds: 2
 cooldown-ticks: 20
 explosion-power: 2.5
 break-blocks: true
