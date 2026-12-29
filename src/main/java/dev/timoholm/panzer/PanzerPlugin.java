@@ -64,7 +64,7 @@ import net.kyori.adventure.text.Component;
 public final class PanzerPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
 
     private static final int DEFAULT_AMMO = 5;
-    private static final int DEFAULT_RELOAD_SECONDS = 10;
+    private static final int DEFAULT_RELOAD_SECONDS = 2;
 
     private NamespacedKey tankKey;
     private NamespacedKey shellKey;
