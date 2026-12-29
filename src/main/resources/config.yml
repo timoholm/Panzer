@@ -6,7 +6,7 @@ fire-item: BLAZE_ROD
 ammo: 5
 
 # Sekunden, die das Nachladen dauert.
-reload-seconds: 10
+reload-seconds: 2
 
 # Mindestabstand zwischen zwei Schuessen in Ticks (20 = 1 Sekunde).
 cooldown-ticks: 20
