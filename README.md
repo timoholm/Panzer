@@ -10,7 +10,7 @@ so no client mod is needed — it also works with browser clients such as Eagler
 
 - Drive with **WASD**, fire with **right-click** while holding the trigger item.
 - The trigger item is moved into your **main hand automatically** when you spawn a tank.
-- **Ammo with reload**: 5 shells by default, then a 10-second reload.
+- **Ammo with reload**: 5 shells by default, then a 2-second reload.
 - Real explosions with configurable power and optional block damage.
 - **Block model** (32 blocks): low hull with sloped front, tracks with side skirts,
   a **turret that turns with your view** and a long barrel with a muzzle brake.
@@ -107,7 +107,7 @@ After the first start, `plugins/Panzer/config.yml` is created.
 ```yaml
 fire-item: BLAZE_ROD
 ammo: 5
-reload-seconds: 10
+reload-seconds: 2
 cooldown-ticks: 20
 explosion-power: 2.5
 break-blocks: true
